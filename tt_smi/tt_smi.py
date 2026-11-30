@@ -161,6 +161,40 @@ def parse_args():
         action="store_true",
         help="Skip waiting for Ethernet training post reset.",
     )
+    power = parser.add_argument_group(
+        "opt-in power controls (Blackhole; dry run unless --allow-power-changes)"
+    )
+    power.add_argument(
+        "--set-aiclk-max",
+        metavar="MHZ|default",
+        default=None,
+        help="Cap AICLK via the firmware host-fmax arbiter, or restore the default",
+    )
+    power.add_argument(
+        "--set-tdp-limit",
+        metavar="WATTS|default",
+        default=None,
+        help="Set the firmware TDP limit (FW >= 19.11.0), or restore the default",
+    )
+    power.add_argument(
+        "--dev",
+        metavar="N",
+        type=int,
+        default=None,
+        help="Target device index (/dev/tenstorrent/N) for power controls",
+    )
+    power.add_argument(
+        "--allow-power-changes",
+        default=False,
+        action="store_true",
+        help="Actually send the power-control message (otherwise dry run)",
+    )
+    power.add_argument(
+        "--force-while-in-use",
+        default=False,
+        action="store_true",
+        help="Allow power changes while other processes hold the device open",
+    )
     args = parser.parse_args()
     return args
 
@@ -232,6 +266,18 @@ def main():
             CMD_LINE_COLOR.ENDC,
         )
         sys.exit(1)
+
+    # Opt-in power controls: dry run (sysfs only) unless --allow-power-changes.
+    if args.set_aiclk_max is not None or args.set_tdp_limit is not None:
+        if args.set_aiclk_max is not None and args.set_tdp_limit is not None:
+            print("Use one of --set-aiclk-max / --set-tdp-limit at a time.")
+            sys.exit(2)
+        if args.dev is None:
+            print("Power controls need an explicit --dev N.")
+            sys.exit(2)
+        from tt_smi.power_control import main as power_main
+
+        sys.exit(power_main(args))
 
     # Lightweight sysfs snapshot: never opens the device, so handle it before
     # any UMD/luwen discovery.
